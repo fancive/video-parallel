@@ -24,3 +24,14 @@ test("side panel keeps playback controls in the compact masthead", async () => {
   assert.match(workspace, /id="commandBar"/);
   assert.doesNotMatch(css, /\.command-bar\s*\{[^}]*position:\s*fixed/s);
 });
+
+test("reading size preferences scale text separately from layout units", async () => {
+  const css = await readFile("public/reading-frame.css", "utf8");
+  for (const size of ["small", "large"]) {
+    const rule = css.match(new RegExp(`:root\\[data-font-size="${size}"\\]\\s*\\{([^}]*)\\}`));
+    assert.ok(rule?.[1]);
+    assert.match(rule[1], /--reading-text-scale\s*:/);
+    assert.doesNotMatch(rule[1], /(?:font(?:-size)?|zoom)\s*:/);
+  }
+  assert.match(css, /\[data-reading-text\]\s*\{[^}]*font-size:[^}]*var\(--reading-text-scale\)/);
+});

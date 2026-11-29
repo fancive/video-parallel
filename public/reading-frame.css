@@ -1,12 +1,15 @@
 :root {
+  --reading-text-scale: 1;
   color-scheme: light;
   font: 14px/1.55 system-ui, sans-serif;
   color: #15212b;
   text-size-adjust: 100%;
 }
 
-:root[data-font-size="small"] { font-size: 13px; }
-:root[data-font-size="large"] { font-size: 17px; }
+:root[data-font-size="small"] { --reading-text-scale: calc(13 / 14); }
+:root[data-font-size="large"] { --reading-text-scale: calc(17 / 14); }
+
+[data-reading-text] { font-size: calc(1em * var(--reading-text-scale)); }
 
 * { box-sizing: border-box; }
 body { margin: 0; overflow-wrap: anywhere; }

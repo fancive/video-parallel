@@ -23,11 +23,36 @@ window.addEventListener("message", (event: MessageEvent) => {
     if (typeof message.language === "string") document.documentElement.lang = message.language;
     style.textContent = message.css;
     content.innerHTML = message.html;
+    wrapReadingText(content);
   }
   if (message?.type === "font-size" && ["small", "standard", "large"].includes(message.value)) {
     document.documentElement.dataset.fontSize = message.value;
   }
 });
+
+function wrapReadingText(root: HTMLElement): void {
+  // Give text its own size without changing the em or rem units used by surrounding layout.
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  const textNodes: Text[] = [];
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) textNodes.push(node as Text);
+
+  for (const text of textNodes) {
+    const parent = text.parentElement;
+    if (!parent || !text.data.trim()) continue;
+
+    let wrapper: Element;
+    if (parent instanceof SVGElement && ["text", "tspan", "textPath"].includes(parent.localName)) {
+      wrapper = document.createElementNS(parent.namespaceURI, "tspan");
+    } else if (parent instanceof HTMLElement && !parent.closest("select, textarea")) {
+      wrapper = document.createElement("reading-text");
+    } else {
+      continue;
+    }
+    wrapper.setAttribute("data-reading-text", "");
+    text.replaceWith(wrapper);
+    wrapper.append(text);
+  }
+}
 
 content.addEventListener("click", (event) => {
   if (!event.isTrusted || !(event.target instanceof Element)) return;
