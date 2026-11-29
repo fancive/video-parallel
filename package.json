@@ -2,7 +2,7 @@
   "name": "video-parallel",
   "version": "0.1.25",
   "private": true,
-  "description": "Turn YouTube and Bilibili captions into AI-generated chapter summaries synced to playback.",
+  "description": "Turn YouTube and Bilibili captions into AI-generated reading pages in the side panel.",
   "license": "MIT",
   "type": "module",
   "scripts": {
@@ -18,8 +18,14 @@
     "@biomejs/biome": "^2.5.8",
     "@types/chrome": "^0.2.5",
     "@types/node": "^24.0.0",
+    "@types/turndown": "^5.0.6",
     "esbuild": "^0.28.2",
     "tsx": "^4.23.12",
     "typescript": "^7.0.2"
+  },
+  "dependencies": {
+    "dompurify": "^3.5.0",
+    "turndown": "^7.2.5",
+    "turndown-plugin-gfm": "^1.0.2"
   }
 }

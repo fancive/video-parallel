@@ -15,17 +15,17 @@ developer-operated backend, account system, analytics, advertising, or telemetry
   persistent extension host access. Bilibili uses the viewer's existing signed-in page session to
   return caption tracks; the extension does not read or store cookie values. Audio and video files
   are not uploaded.
-- Chapter-summary generation starts only when the user explicitly clicks **Process video**. The
-  complete transcript and video title are then sent directly to the configured AI Provider so it
-  can translate, identify semantic chapter boundaries, and write the summary in the selected
-  language.
+- Reading-page generation starts when the user explicitly runs **Process video**. The complete
+  transcript and video title are then sent directly to the configured AI Provider to design a
+  reading page in the selected language. Generated pages render in an isolated frame and cannot
+  load external assets or access the API Key.
 - The configured Base URL receives the API Key supplied by the user, using the Provider's normal
   `Authorization` header.
 
 ## Local storage
 
-Provider settings, API Keys, and chapter-summary caches are stored in `chrome.storage.local` and
-restricted to trusted extension contexts. Chrome extension storage is not an encrypted password
+Provider settings, API Keys, and cached reading pages and summaries are stored in
+`chrome.storage.local` and restricted to trusted extension contexts. Chrome extension storage is not an encrypted password
 vault. Use a dedicated Key, set spending limits, and revoke the Key if the browser profile or
 device is compromised.
 
@@ -35,7 +35,7 @@ not delete data already processed or retained by the video platform or configure
 ## Permissions
 
 - `sidePanel`: show the parallel reading workspace.
-- `storage`: save settings, Keys, and chapter-summary caches locally.
+- `storage`: save settings, Keys, reading pages, and legacy summaries locally.
 - `tabs` and `scripting`: read and control the active supported video player.
 - YouTube and Bilibili host access: run the extension on their standard video pages and read player
   metadata, captions, and playback state.

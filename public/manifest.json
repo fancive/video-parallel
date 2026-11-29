@@ -3,7 +3,7 @@
   "name": "video-parallel",
   "version": "0.1.25",
   "minimum_chrome_version": "116",
-  "description": "Turn YouTube and Bilibili captions into AI-generated chapter summaries synced to playback.",
+  "description": "Turn YouTube and Bilibili captions into AI-generated reading pages in the side panel.",
   "permissions": ["sidePanel", "storage", "tabs", "scripting"],
   "host_permissions": ["https://www.youtube.com/*", "https://www.bilibili.com/*"],
   "optional_host_permissions": [
@@ -13,6 +13,13 @@
   ],
   "background": {
     "service_worker": "background.js"
+  },
+  "sandbox": {
+    "pages": ["reading-frame.html"]
+  },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'none'; frame-src 'self';",
+    "sandbox": "sandbox allow-scripts; default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none';"
   },
   "action": {
     "default_title": "Open video-parallel"
@@ -27,7 +34,7 @@
     },
     "process-video": {
       "suggested_key": { "default": "Alt+Shift+S" },
-      "description": "打开侧边栏并生成当前视频的章节概要"
+      "description": "打开侧边栏并生成当前视频的阅读页"
     }
   },
   "options_ui": {

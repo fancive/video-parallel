@@ -1,0 +1,28 @@
+:root {
+  color-scheme: light;
+  font: 14px/1.55 system-ui, sans-serif;
+  color: #15212b;
+  text-size-adjust: 100%;
+}
+
+:root[data-font-size="small"] { font-size: 13px; }
+:root[data-font-size="large"] { font-size: 17px; }
+
+* { box-sizing: border-box; }
+body { margin: 0; overflow-wrap: anywhere; }
+main { display: flow-root; min-width: 0; }
+button, select, input { font: inherit; }
+button, summary { cursor: pointer; }
+button[data-segment] {
+  padding: .15em .5em;
+  border: 1px solid currentColor;
+  border-radius: .25em;
+  color: #264de0;
+  background: transparent;
+  font-variant-numeric: tabular-nums;
+}
+
+svg { max-width: 100%; }
+pre { overflow: auto; }
+table { max-width: 100%; border-collapse: collapse; }
+th, td { padding: .25em .5em; border-bottom: 1px solid #c6d1d8; text-align: start; }

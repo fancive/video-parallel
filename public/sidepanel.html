@@ -16,6 +16,7 @@
           aria-label="跟随播放：已开启"
           aria-pressed="true"
           title="跟随播放"
+          hidden
         >
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <path d="M5 4v16M9 6l10 6-10 6V6Z" />
@@ -65,8 +66,7 @@
       <section class="state" id="loadingState" aria-live="polite">
         <div class="scanline" aria-hidden="true"><span></span></div>
         <p class="eyebrow">Reading captions</p>
-        <h1>正在准备视频概要</h1>
-        <p>先读取视频已有字幕，再由你配置的模型识别章节。</p>
+        <h1>正在读取视频字幕</h1>
       </section>
 
       <section class="state" id="emptyState" hidden>
@@ -80,7 +80,7 @@
       </section>
 
       <section class="workspace" id="workspace" hidden>
-        <section class="summary-section" aria-label="全文及章节概要">
+        <section class="summary-section" aria-label="视频阅读内容">
           <div class="summary-runtime" role="status" aria-live="polite">
             <div class="runtime-status">
               <span class="status-dot" id="statusDot" aria-hidden="true"></span>
@@ -88,7 +88,7 @@
             </div>
             <div class="runtime-meta">
               <span class="token-usage" id="tokenUsage" hidden></span>
-              <span class="chapter-count" id="chapterCount">等待处理</span>
+              <span class="chapter-count" id="chapterCount" hidden></span>
             </div>
           </div>
           <div class="processing-error" id="processingError" role="alert" hidden>
@@ -104,7 +104,7 @@
           <div class="summary-list" id="summaryList" aria-live="polite"></div>
         </section>
         <footer class="command-bar" id="commandBar" hidden>
-          <button type="button" id="copyButton">复制概要</button>
+          <button type="button" id="copyButton">复制内容</button>
           <span aria-hidden="true"></span>
           <button type="button" id="exportButton">导出 Markdown</button>
         </footer>

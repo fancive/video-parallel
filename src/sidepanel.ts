@@ -1,6 +1,6 @@
 import { type CompletionProgress, formatCompletionProgress } from "./lib/completion-stream";
 import { readCachedContributions } from "./lib/contributions";
-import { buildSummaryMarkdown, sanitizeFilename } from "./lib/markdown";
+import { buildReadingMarkdown, buildSummaryMarkdown, sanitizeFilename } from "./lib/markdown";
 import {
   DEFAULT_PANEL_PREFERENCES,
   normalizePanelPreferences,
@@ -16,6 +16,8 @@ import {
   processingFailure,
   redactError,
 } from "./lib/processing-error";
+import { READING_PROMPT_VERSION, readVideoReading, type VideoReading } from "./lib/reading";
+import { mountReading, type PreparedReading, prepareReading } from "./lib/reading-view";
 import {
   DEFAULT_SETTINGS,
   normalizeSettings,
@@ -27,7 +29,7 @@ import {
 } from "./lib/settings";
 import { tabIdFromSidePanelSearch } from "./lib/side-panel";
 import { MAX_CHAPTERS, makeChapterBlocks, SUMMARY_PROMPT_VERSION } from "./lib/summary";
-import { generateVideoSummary } from "./lib/summary-service";
+import { generateVideoReading } from "./lib/summary-service";
 import { createSummaryView, followVisibleChapter } from "./lib/summary-view";
 import type {
   AppSettings,
@@ -47,10 +49,22 @@ interface RuntimeResponse {
   failure?: ProcessingFailure;
   video?: VideoContext;
   seconds?: number;
-  overview?: VideoOverview;
-  chapters?: ChapterOutline[];
-  usage?: TokenUsage;
   start?: boolean;
+}
+
+interface ReadingCache
+  extends Pick<
+    SummaryCache,
+    | "sourceKey"
+    | "targetLanguage"
+    | "providerFingerprint"
+    | "sourceFingerprint"
+    | "usage"
+    | "updatedAt"
+  > {
+  version: 8;
+  promptVersion: typeof READING_PROMPT_VERSION;
+  reading: VideoReading;
 }
 
 const loadingState = element<HTMLElement>("loadingState");
@@ -80,6 +94,8 @@ const processingErrorDiagnostic = element<HTMLElement>("processingErrorDiagnosti
 
 let currentVideo: VideoContext | null = null;
 let boundTabId: number | undefined;
+let currentReading: PreparedReading | null = null;
+let readingView: ReturnType<typeof mountReading> | undefined;
 let currentOverview: VideoOverview | null = null;
 let currentChapters: SummaryBlock[] = [];
 let currentTokenUsage: TokenUsage | null = null;
@@ -190,6 +206,9 @@ async function loadVideo(): Promise<void> {
   activeSummaryController?.abort();
   clearProcessingError();
   currentVideo = null;
+  clearSummary();
+  readingView?.unmount();
+  readingView = undefined;
   stopPlaybackTracking();
   processButton.disabled = true;
   showState("loading");
@@ -203,9 +222,6 @@ async function loadVideo(): Promise<void> {
     if (!response.ok || !response.video) throw new Error(response.error || "无法读取视频。");
 
     currentVideo = response.video;
-    currentOverview = null;
-    currentChapters = [];
-    currentTokenUsage = null;
     await restoreSummaryCache();
     if (generation !== loadingGeneration) return;
     renderVideo();
@@ -220,9 +236,7 @@ async function loadVideo(): Promise<void> {
   } catch (error) {
     if (generation !== loadingGeneration) return;
     currentVideo = null;
-    currentOverview = null;
-    currentChapters = [];
-    currentTokenUsage = null;
+    clearSummary();
     emptyTitle.textContent = "还不能生成视频概要";
     emptyMessage.textContent = error instanceof Error ? error.message : String(error);
     showState("empty");
@@ -234,7 +248,7 @@ function renderVideo(): void {
   processButton.disabled = false;
   updateToolbarState();
   renderSummary();
-  setStatus(currentChapters.length > 0 ? "概要已从本地缓存恢复" : "字幕已就绪", false);
+  setStatus(hasReadingContent() ? "内容已从本地缓存恢复" : "字幕已就绪", false);
 }
 
 async function processVideo(): Promise<void> {
@@ -282,7 +296,8 @@ async function processVideo(): Promise<void> {
       origins: [providerOriginPattern(runSettings.baseUrl)],
     });
     if (!allowed) throw new Error("当前接口还没有网络权限，请重新保存设置。");
-    const response = await generateVideoSummary(runSettings, video.segments, video.title, {
+    const response = await generateVideoReading(runSettings, video.segments, video.title, {
+      prepare: prepareReading,
       signal: controller.signal,
       onProgress: (value) => {
         progress = value;
@@ -291,29 +306,27 @@ async function processVideo(): Promise<void> {
     if (!isCurrentRun()) return;
 
     stage = "response";
-    const chapters = makeChapterBlocks(video.segments, response.chapters);
-    if (chapters.length === 0) throw new Error("模型没有返回可显示的章节。");
-    currentOverview = response.overview;
-    currentChapters = chapters;
+    currentReading = response;
+    currentOverview = null;
+    currentChapters = [];
     currentTokenUsage = isTokenUsage(response.usage) ? response.usage : null;
     renderSummary();
     stage = "cache";
-    await saveSummaryCache();
+    await saveReadingCache();
     if (!isCurrentRun()) return;
-    setStatus(`已生成主要贡献与 ${chapters.length} 个章节`, false);
-    showToast("主要贡献与章节摘要已保存");
+    setStatus("阅读页已生成", false);
   } catch (error) {
     if (!isCurrentRun()) return;
     if (controller.signal.aborted) {
-      setStatus(currentChapters.length ? "已取消处理，上次概要仍保留" : "已取消处理", false);
+      setStatus(hasReadingContent() ? "已取消处理，上次内容仍保留" : "已取消处理", false);
       return;
     }
     const failure = processingFailure(error, stage, runSettings.apiKey);
     setStatus(
       stage === "cache"
-        ? "概要已生成，本地保存失败"
-        : currentChapters.length
-          ? "处理未完成，上次概要仍保留"
+        ? "阅读页已生成，本地保存失败"
+        : hasReadingContent()
+          ? "处理未完成，上次内容仍保留"
           : "处理未完成，请查看下方原因",
       false,
     );
@@ -363,40 +376,62 @@ function clearProcessingError(): void {
   statusDot.classList.remove("is-error");
 }
 
+function hasReadingContent(): boolean {
+  return Boolean(currentReading || currentChapters.length);
+}
+
+function clearSummary(): void {
+  currentReading = null;
+  currentOverview = null;
+  currentChapters = [];
+  currentTokenUsage = null;
+}
+
 function renderSummary(): void {
+  readingView?.unmount();
+  readingView = undefined;
   summaryList.replaceChildren();
   renderTokenUsage();
-  chapterCount.textContent =
-    currentChapters.length > 0 ? `${currentChapters.length} 章` : "等待处理";
+  chapterCount.textContent = currentChapters.length ? `${currentChapters.length} 章` : "等待处理";
+  chapterCount.hidden = currentChapters.length === 0;
+  followButton.hidden = currentChapters.length === 0;
+  commandBar.hidden = !hasReadingContent();
+  activeChapterId = "";
 
-  if (currentChapters.length === 0) {
-    const empty = document.createElement("div");
-    empty.className = "summary-empty";
-    const title = document.createElement("strong");
-    title.textContent = "先看懂重点，再展开细节";
-    const copy = document.createElement("span");
-    copy.textContent = "开始处理，提炼主要贡献、简短结论和完整章节。";
-    empty.append(title, copy);
-    summaryList.appendChild(empty);
-    updateProcessButton();
-    return;
-  }
-
-  if (currentOverview)
+  if (currentReading && currentVideo) {
+    readingView = mountReading(
+      summaryList,
+      currentReading,
+      currentVideo.segments,
+      settings.targetLanguage,
+      () => panelPreferences.fontSize,
+      (seconds) => void seekTo(seconds),
+    );
+  } else if (currentOverview && currentChapters.length) {
     summaryList.appendChild(
       createSummaryView(currentOverview, currentChapters, (seconds) => void seekTo(seconds)),
     );
-  activeChapterId = "";
+  } else {
+    const empty = document.createElement("div");
+    empty.className = "summary-empty";
+    const title = document.createElement("strong");
+    title.textContent = "生成视频阅读页";
+    const copy = document.createElement("span");
+    copy.textContent = "模型会根据字幕选择适合这段视频的表达方式。";
+    empty.append(title, copy);
+    summaryList.appendChild(empty);
+  }
   updateProcessButton();
 }
 
 async function reloadSummaryCache(): Promise<void> {
-  currentOverview = null;
-  currentChapters = [];
-  currentTokenUsage = null;
+  const video = currentVideo;
+  const runSettings = settings;
+  clearSummary();
   await restoreSummaryCache();
+  if (video !== currentVideo || runSettings !== settings) return;
   renderSummary();
-  setStatus(currentChapters.length ? "已载入当前设置的概要缓存" : "字幕已就绪", false);
+  setStatus(hasReadingContent() ? "已载入当前设置的缓存" : "字幕已就绪", false);
 }
 
 async function restoreSummaryCache(): Promise<void> {
@@ -406,13 +441,15 @@ async function restoreSummaryCache(): Promise<void> {
   const language = settings.targetLanguage;
   const generation = loadingGeneration;
   const sourceFingerprint = summarySourceFingerprint();
-  const key = summaryCacheKey();
+  const readingKey = summaryCacheKey();
+  const key = summaryCacheKey(SUMMARY_PROMPT_VERSION);
   const contributionsKey = summaryCacheKey(10);
   const priorKey = summaryCacheKey(9);
   const outlineKey = summaryCacheKey(8);
   const previousKey = summaryCacheKey(7);
   const legacyKey = summaryCacheKey(6);
   const stored = await chrome.storage.local.get([
+    readingKey,
     key,
     contributionsKey,
     priorKey,
@@ -427,6 +464,24 @@ async function restoreSummaryCache(): Promise<void> {
     settings.targetLanguage !== language
   )
     return;
+  const readingCache = stored[readingKey] as ReadingCache | undefined;
+  if (
+    readingCache?.version === 8 &&
+    readingCache.promptVersion === READING_PROMPT_VERSION &&
+    readingCache.sourceKey === video.sourceKey &&
+    readingCache.targetLanguage === language &&
+    readingCache.providerFingerprint === fingerprint &&
+    readingCache.sourceFingerprint === sourceFingerprint
+  ) {
+    try {
+      currentReading = prepareReading(readVideoReading(readingCache.reading), video.segments);
+      currentTokenUsage = isTokenUsage(readingCache.usage) ? readingCache.usage : null;
+      return;
+    } catch {
+      // A corrupt reading cache can fall back to the previous summary for this video.
+    }
+  }
+
   const candidate =
     stored[key] ??
     stored[contributionsKey] ??
@@ -472,24 +527,24 @@ async function restoreSummaryCache(): Promise<void> {
   currentTokenUsage = isTokenUsage(cache.usage) ? cache.usage : null;
 }
 
-async function saveSummaryCache(): Promise<void> {
-  if (!currentVideo || !currentOverview) return;
-  const cache: SummaryCache = {
-    version: 7,
-    promptVersion: SUMMARY_PROMPT_VERSION,
+async function saveReadingCache(): Promise<void> {
+  if (!currentVideo || !currentReading) return;
+  const { html, css } = currentReading;
+  const cache: ReadingCache = {
+    version: 8,
+    promptVersion: READING_PROMPT_VERSION,
     sourceKey: currentVideo.sourceKey,
     targetLanguage: settings.targetLanguage,
     providerFingerprint: providerFingerprint(settings),
     sourceFingerprint: summarySourceFingerprint(),
-    overview: currentOverview,
-    chapters: currentChapters.map(({ startMs, content }) => ({ startMs, content })),
+    reading: { html, css },
     ...(currentTokenUsage ? { usage: currentTokenUsage } : {}),
     updatedAt: Date.now(),
   };
   await chrome.storage.local.set({ [summaryCacheKey()]: cache });
 }
 
-function summaryCacheKey(promptVersion = SUMMARY_PROMPT_VERSION): string {
+function summaryCacheKey(promptVersion = READING_PROMPT_VERSION): string {
   if (!currentVideo) return "video_parallel_summary_empty";
   return summaryCacheStorageKey(
     currentVideo,
@@ -510,7 +565,7 @@ function summarySourceFingerprint(): string {
 function updateProcessButton(): void {
   processButtonLabel.textContent = !processingError.hidden
     ? "重试处理"
-    : currentChapters.length
+    : hasReadingContent()
       ? "重新处理"
       : "开始处理";
 }
@@ -576,7 +631,7 @@ function activeChapterAt(timeMs: number): SummaryBlock | null {
 async function seekTo(seconds: number): Promise<void> {
   if (!currentVideo) return;
   if (!hasExtensionRuntime) {
-    showToast("示例预览：在视频侧栏中可跳转到此章节");
+    showToast("示例预览中没有正在播放的视频");
     return;
   }
   const response = await sendMessage({ type: "SEEK", tabId: currentVideo.tabId, seconds });
@@ -600,6 +655,7 @@ async function setPanelFontSize(fontSize: PanelFontSize): Promise<void> {
 
 function applyPanelPreferences(): void {
   document.documentElement.dataset.summaryFontSize = panelPreferences.fontSize;
+  readingView?.updateFontSize();
   for (const option of fontSizeOptions) {
     option.setAttribute(
       "aria-pressed",
@@ -622,17 +678,17 @@ function setFontSizeMenuOpen(open: boolean): void {
 async function copyMarkdown(): Promise<void> {
   const markdown = currentMarkdown();
   if (!markdown) {
-    showToast("请先生成章节概要");
+    showToast("请先生成视频阅读页");
     return;
   }
   await navigator.clipboard.writeText(markdown);
-  showToast("内容概要已复制");
+  showToast("内容已复制");
 }
 
 function exportMarkdown(): void {
   const markdown = currentMarkdown();
   if (!markdown || !currentVideo) {
-    showToast("请先生成章节概要");
+    showToast("请先生成视频阅读页");
     return;
   }
   const blob = new Blob([markdown], { type: "text/markdown;charset=utf-8" });
@@ -646,18 +702,17 @@ function exportMarkdown(): void {
 }
 
 function currentMarkdown(): string | null {
-  if (!currentVideo || !currentOverview || currentChapters.length === 0) return null;
-  return buildSummaryMarkdown(
-    {
-      title: currentVideo.title,
-      channel: currentVideo.channel,
-      url: currentVideo.sourceUrl,
-      sourceLanguage: currentVideo.sourceLanguage,
-      summaryLanguage: TARGET_LANGUAGE_LABELS[settings.targetLanguage] ?? settings.targetLanguage,
-    },
-    currentOverview,
-    currentChapters,
-  );
+  if (!currentVideo) return null;
+  const video = {
+    title: currentVideo.title,
+    channel: currentVideo.channel,
+    url: currentVideo.sourceUrl,
+    sourceLanguage: currentVideo.sourceLanguage,
+    summaryLanguage: TARGET_LANGUAGE_LABELS[settings.targetLanguage] ?? settings.targetLanguage,
+  };
+  if (currentReading) return buildReadingMarkdown(video, currentReading.markdown);
+  if (!currentOverview || currentChapters.length === 0) return null;
+  return buildSummaryMarkdown(video, currentOverview, currentChapters);
 }
 
 function updateToolbarState(): void {
@@ -677,7 +732,7 @@ function showState(state: "loading" | "empty" | "workspace"): void {
   loadingState.hidden = state !== "loading";
   emptyState.hidden = state !== "empty";
   workspace.hidden = state !== "workspace";
-  commandBar.hidden = state !== "workspace";
+  commandBar.hidden = state !== "workspace" || !hasReadingContent();
 }
 
 function openSettings(): void {
@@ -764,46 +819,38 @@ function renderLocalPreview(): void {
       { id: "s3", startMs: 234_000, durationMs: 68_000, text: "Teams need clear boundaries." },
     ],
   };
-  currentOverview = {
-    summary:
-      "这段视频主张，智能体的能力上限不仅由模型决定，更取决于能否持续获得新鲜、可信且权限清晰的上下文。把上下文获取与治理独立成基础服务，可以让产品团队专注任务逻辑，同时保留来源和安全边界。",
-    contributions: {
-      items: [
-        {
-          title: "把上下文供给视为独立的工程问题",
-          problem: "应用团队反复处理资料获取与更新，任务逻辑和信息维护混在一起。",
-          value: "提出独立上下文层，集中处理信息获取、更新、来源和权限，让应用团队专注任务。",
-          boundary: "这是示例中的工程分工建议，不代表已证明适用于所有任务。",
-          evidence: [
-            { segmentId: "s2", startMs: 153000 },
-            { segmentId: "s3", startMs: 234000 },
-          ],
-        },
-      ],
-      emptyReason: "",
-    },
-    keyPoints: [
-      "实时上下文是智能体可靠行动的前提，而不是附加能力",
-      "单次检索无法覆盖持续变化的任务状态",
-      "独立上下文层应统一负责新鲜度、来源和访问控制",
-    ],
-  };
-  currentChapters = makeChapterBlocks(currentVideo.segments, [
+  currentReading = prepareReading(
     {
-      startSegmentId: "s0",
-      title: "智能体真正缺少的是实时上下文",
-      summary:
-        "开场把问题从模型能力转向上下文供给。智能体需要持续获得最新、可验证且与任务相关的信息，单次检索无法覆盖这个过程。",
-      keyPoints: ["上下文质量直接限制智能体的行动质量", "静态检索难以跟上持续变化的任务状态"],
+      html: `<article class="preview">
+        <h1>上下文怎么供给智能体？</h1>
+        <p>切换架构，看看谁负责更新来源和检查访问权限。</p>
+        <fieldset class="modes"><legend>上下文来源</legend>
+          <label><input id="snapshot" type="radio" name="mode" checked> 一次性检索</label>
+          <label><input id="service" type="radio" name="mode"> 独立上下文层</label>
+        </fieldset>
+        <section class="snapshot">
+          <ol><li>智能体发起检索</li><li>资料附进当前任务</li><li>变化后重新获取</li></ol>
+          <p>每次检索获得当时的信息。任务继续运行时，应用要自行识别过期内容。</p>
+          <button data-segment="s1">回看例子</button>
+        </section>
+        <section class="service">
+          <ol><li>跟踪来源和更新</li><li>检查访问权限</li><li>把相关上下文交给智能体</li></ol>
+          <p>应用可以把更新和权限检查交给上下文服务，集中处理来源变化。</p>
+          <button data-segment="s2">回看例子</button>
+        </section>
+      </article>`,
+      css: `
+        .preview { background: #f9fbfc; border-top: 3px solid #008f7c; padding: 1rem; }
+        .preview h1 { font-size: 1.6rem; line-height: 1.2; margin: 0; }
+        .modes { display: flex; flex-wrap: wrap; gap: .55rem 1rem; border: 1px solid #c6d1d8; }
+        .modes label { display: inline-flex; align-items: center; gap: .2rem; cursor: pointer; }
+        .preview ol { margin: 1rem 0; padding: 0; list-style-position: inside; }
+        .preview li { padding: .4rem .6rem; border-left: 2px solid #008f7c; background: #e6f2f0; margin-bottom: .25rem; }
+        .preview:has(#snapshot:checked) .service, .preview:has(#service:checked) .snapshot { display: none; }
+      `,
     },
-    {
-      startSegmentId: "s2",
-      title: "把上下文作为一项基础服务",
-      summary:
-        "后半段提出 Context-as-a-Service：由独立层负责获取、清洗和交付上下文。这样应用团队可以专注于任务逻辑，同时保留权限与来源边界。",
-      keyPoints: ["上下文层负责新鲜度、来源和访问控制", "产品逻辑与数据获取职责由此解耦"],
-    },
-  ]);
+    currentVideo.segments,
+  );
   renderVideo();
   setStatus("示例预览 · 不会调用模型", false);
   showState("workspace");

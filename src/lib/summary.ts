@@ -168,7 +168,7 @@ export function makeChapterBlocks(
   });
 }
 
-function parseLooseJson(responseText: string): unknown {
+export function parseLooseJson(responseText: string): unknown {
   let cleaned = responseText
     .trim()
     .replace(/^```(?:json)?\s*/i, "")

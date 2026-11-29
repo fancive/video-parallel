@@ -2,9 +2,9 @@
 
 # video-parallel
 
-### Watch the video. Grasp its contributions.
+### See what the video is explaining.
 
-Turn YouTube and Bilibili captions into a concise overview, main contributions with source timestamps, and complete chapter summaries.
+Turn YouTube and Bilibili captions into a reading page designed for each video. The model can write a short explanation, draw a diagram, or build an interactive comparison in the Chrome side panel.
 
 [![Latest release](https://img.shields.io/github/v/release/fancive/video-parallel?display_name=tag&sort=semver&style=flat-square&color=f05b43)](https://github.com/fancive/video-parallel/releases/latest) [![CI](https://github.com/fancive/video-parallel/actions/workflows/ci.yml/badge.svg)](https://github.com/fancive/video-parallel/actions/workflows/ci.yml) [![Chrome 116+](https://img.shields.io/badge/Chrome-116%2B-2f59ff?style=flat-square&logo=googlechrome&logoColor=white)](#requirements) [![Manifest V3](https://img.shields.io/badge/Manifest-V3-15212b?style=flat-square)](public/manifest.json) [![Local-first](https://img.shields.io/badge/data-local--first-008f7c?style=flat-square)](PRIVACY.md) [![MIT License](https://img.shields.io/github/license/fancive/video-parallel?style=flat-square)](LICENSE)
 
@@ -13,10 +13,6 @@ Turn YouTube and Bilibili captions into a concise overview, main contributions w
 </div>
 
 ## Why video-parallel?
-
-| Main contributions | Complete chapter summaries | Bring your own provider |
-| --- | --- | --- |
-| Understand what the video offers, which problem it addresses, and why it matters. | Expand up to eight chapters and return to the original video using timestamps. | Use OpenAI, Anthropic, Gemini, DeepSeek, OpenRouter, Ollama, or another supported endpoint without a developer-operated backend. |
 
 The extension reads caption tracks already available on YouTube and Bilibili. It does not upload
 audio or depend on a transcript proxy. The complete transcript is sent to your configured provider
@@ -66,51 +62,37 @@ For a local Ollama server, use `http://localhost:11434/v1` and leave the API Key
 
 ## What you get
 
-The contribution-first reader described below is available in the source build on `main`;
-it has not yet been published as a new GitHub release.
-
-- A concise overview followed by **Main contributions**: 1–3 supported perspectives, methods,
-  evidence, syntheses, or practical insights selected across the complete video, not per chapter.
-- Each contribution states what it offers, the problem addressed, and its value. Supported limits
-  are shown directly, and source-time buttons let you check the original video.
-- If there is no clear contribution, the result explains why instead of padding the list.
-  The prompt prohibits unsupported first-ever novelty claims and invented comparisons.
-- The complete-summary section stays expanded by default; takeaways and individual chapter details
-  can be expanded on demand. Generated summaries contain at most 8 chapters.
-- Prompt-version 6–9 caches with at most 8 chapters remain readable. They show a reprocessing hint
-  for contributions rather than relabeling old takeaways. New contributions and evidence are cached.
-- Long videos preserve selected source evidence while synthesizing contributions across portions.
-- Active-chapter highlighting and optional playback following remain available. The initial
-  playback position does not scroll past the contribution section on load.
-- Small, standard, and large Side Panel reading sizes independent of the video page zoom.
-- Full-video takeaways and chapter summaries consistently written in the selected output language:
-  Simplified Chinese, Traditional Chinese, Japanese, Korean, English, French, German, or Spanish.
-- Separate caches by video, language, endpoint, model, and prompt version.
-- One-click copy and Markdown export with timestamps.
-- No developer-operated backend, analytics, advertising, or telemetry.
+- The model chooses the structure and medium for each video. It can use prose, diagrams and
+  charts, or interactive elements such as expandable explanations and comparisons you can switch
+  between. A summary, chapter list, and charts are optional.
+- Source buttons jump to real caption timestamps. The model is instructed to preserve caveats,
+  label meaningful visual information, and use data supported by the captions.
+- The reading page is stored locally. Existing chapter-summary caches remain readable with their
+  playback controls. Use **Process again** to generate a reading page for an older cache.
+- Copy or export the page as Markdown. The export includes text, tables with headers, source
+  timestamps, and available diagram labels.
+- Small, standard, and large side-panel reading sizes. The model uses the output language selected
+  in settings, with caches isolated by video, language, endpoint, model, and prompt version.
 
 ## How it works
 
 ```text
-YouTube or Bilibili caption track
+YouTube or Bilibili captions + segment IDs + timestamps
         ↓
-Complete transcript + stable segment IDs + timestamps
+Model chooses the content, layout, visuals, and interactions
         ↓
-Target-language conversion + semantic chaptering + summarization
-        ↓
-Overview + supported contributions + complete chapters → local cache + Markdown
+Isolated side-panel page → local cache and Markdown export
 ```
 
-The extension accepts only model-selected chapter boundaries that correspond to real caption
-segments. It then produces continuous, non-overlapping chapters covering the complete video.
+Generated pages use HTML, CSS, inline SVG, and native browser controls. The extension sanitizes
+the markup and renders the page in a sandbox with no access to extension settings, video tabs,
+or external assets. Source jumps use the extension's verified caption timestamps.
 
 > [!NOTE]
-> Long transcripts are automatically processed in batches of up to 2,000 caption segments
-> or 100,000 characters, then synthesized into a whole-video overview and at most 8
-> chapters with original timestamps. No captions are truncated.
-> The panel shows batch progress; token usage includes all requests when every response supplies usage.
-> The existing 10-minute total deadline applies to the entire operation, including retries
-> and synthesis. Long videos require additional model requests and may reach that deadline.
+> Transcripts over 2,000 caption segments or 100,000 characters are processed in chronological
+> batches. Each batch becomes compact notes with selected original captions for evidence. The
+> model designs a single page from all batches. Progress and any available token usage cover the
+> full operation, including retries. The total deadline remains 10 minutes.
 
 ## Providers and models
 
@@ -146,7 +128,7 @@ Permissions are deliberately scoped:
 
 - YouTube and Bilibili host access reads video metadata, caption tracks, and playback time on their
   standard video pages.
-- `sidePanel` displays the chapter-summary workspace.
+- `sidePanel` displays the video reading workspace.
 - `storage` keeps settings, Keys, and summary caches locally.
 - `tabs` and `scripting` read player state and seek playback in the target video tab.
 - AI endpoint access is optional and requested for the configured origin when settings are saved.
@@ -165,12 +147,9 @@ shows the failed stage, the original error and a suggested next step. **Copy err
 the video URL, model, subtitle size, elapsed time, extension version and HTTP status when available;
 it excludes the API Key and transcript text.
 
-Starting in **0.1.25**, contribution validation identifies the exact invalid JSON field, including
-missing text, duplicate citations and unknown caption IDs. The single automatic correction attempt
-receives the rejected response and field-specific feedback, so the model can repair its output.
-Invalid citations still fail validation. Rejected responses stay in memory for that correction
-and are not cached. Contribution diagnostics contain field paths and requirements without
-response values. Existing summary caches remain readable.
+When a reading page is missing usable HTML or cites an unknown caption ID, the model gets one
+automatic correction attempt. Rejected responses are held in memory for correction and excluded
+from the cache. Diagnostics describe the validation error without printing the rejected page.
 
 Starting in **0.1.17**, DeepSeek summaries use streaming responses. The panel shows whether the
 connection is waiting, the model is thinking, or the summary is being generated. Received character
@@ -210,7 +189,7 @@ Shortcuts can be customized at `chrome://extensions/shortcuts`.
   automatically generated caption track.
 - A signed-in Bilibili session when processing Bilibili captions.
 - A supported AI endpoint: OpenAI-compatible `/chat/completions`, Anthropic `/messages`, or Gemini
-  `generateContent`. Models that cannot reliably return the requested JSON summary are rejected.
+  `generateContent`. The model must be able to return a JSON object containing a readable HTML fragment.
 
 YouTube Shorts, live streams, Bilibili bangumi pages, local ASR, and audio-upload transcription are
 not currently supported. Chrome Web Store installation and automatic updates are not available yet.
@@ -239,8 +218,6 @@ npm run package
 
 ## Roadmap
 
-- Add hierarchical model-driven chaptering for long videos.
-- Reuse native video chapters and allow manual adjustment of model-selected boundaries.
 - Add real YouTube and Bilibili end-to-end coverage with Playwright and Chrome extension mode.
 - Publish a Chrome Web Store release with automatic updates.
 

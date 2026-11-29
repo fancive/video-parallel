@@ -17,7 +17,7 @@ test("side panel keeps playback controls in the compact masthead", async () => {
     /id="(?:videoTitle|channelName|languageChip|summaryStatus|summaryTitle)"/,
   );
   assert.doesNotMatch(html, /<h2|Content map|简体中文章节概要/);
-  assert.match(workspace, /aria-label="全文及章节概要"/);
+  assert.match(workspace, /aria-label="视频阅读内容"/);
   assert.match(workspace, /id="tokenUsage" hidden/);
   assert.doesNotMatch(css, /\.outline-button\s*\{/);
   assert.match(css, /\.token-usage\s*\{/);

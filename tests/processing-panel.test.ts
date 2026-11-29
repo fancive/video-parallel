@@ -3,7 +3,8 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
 import { build } from "esbuild";
-import { DEFAULT_SETTINGS, SETTINGS_KEY } from "../src/lib/settings";
+import { DEFAULT_SETTINGS, providerFingerprint, SETTINGS_KEY } from "../src/lib/settings";
+import { summaryCacheStorageKey } from "../src/lib/video-source";
 
 // Execute the actual panel bundle with controlled Chrome messages and a minimal DOM.
 // Live browser checks cover layout; these tests cover asynchronous failure/retry state.
@@ -56,25 +57,55 @@ const bundled = build({
   bundle: true,
   write: false,
   format: "iife",
+  plugins: [
+    {
+      name: "reading-dom-boundary",
+      setup(plugin) {
+        plugin.onResolve({ filter: /^\.\/lib\/reading-view$/ }, () => ({
+          path: "fixture",
+          namespace: "reading-dom",
+        }));
+        plugin.onLoad({ filter: /fixture/, namespace: "reading-dom" }, () => ({
+          contents: `
+          export function prepareReading(reading) {
+            return { ...reading, markdown: reading.html };
+          }
+          export function mountReading(parent) {
+            const frame = document.createElement("iframe");
+            frame.className = "reading-frame";
+            parent.append(frame);
+            return { updateFontSize() {}, unmount() {} };
+          }
+        `,
+          loader: "js",
+        }));
+      },
+    },
+  ],
 });
 const flush = () => new Promise<void>((resolve) => setImmediate(resolve));
-const success = {
-  visual: {
-    kind: "topics",
-    conclusion: "全片结论",
-    focus: "重点",
-    nodes: [
-      { label: "主要观点", relation: "观点", detail: "依据来自原片", chapterStartIds: ["s0"] },
-    ],
-  },
-  ok: true,
+const success = { html: "<article><p>独立的阅读内容</p></article>" };
+const legacySummary = {
+  sourceKey: "youtube:Qr15lGAGKpo",
+  targetLanguage: "zh-CN",
+  providerFingerprint: providerFingerprint(DEFAULT_SETTINGS),
+  sourceFingerprint: "ldemfs", // The archived fingerprint for "s0|0|Private transcript text".
   overview: {
     summary: "全文结论",
     keyPoints: ["全文重点"],
     contributions: { items: [], emptyReason: "材料未呈现明确贡献" },
   },
-  chapters: [{ startSegmentId: "s0", title: "第一章", summary: "章节内容", keyPoints: [] }],
+  chapters: [{ startMs: 0, content: { title: "第一章", summary: "章节内容", keyPoints: [] } }],
 };
+
+function cacheKey(promptVersion: number): string {
+  return summaryCacheStorageKey(
+    { sourceKey: "youtube:Qr15lGAGKpo", videoId: "Qr15lGAGKpo" },
+    "zh-CN",
+    providerFingerprint(DEFAULT_SETTINGS),
+    promptVersion,
+  );
+}
 
 async function panel(seed: Record<string, unknown> = {}) {
   const manifest = JSON.parse(await readFile("public/manifest.json", "utf8"));
@@ -278,7 +309,7 @@ test("timeout stays visible after toast expiry, copies safe details, and clears 
   app.node("processButton").click();
   assert.equal(app.node("processingError").hidden, true);
   await flush();
-  assert.equal(app.node("chapterCount").textContent, "1 章");
+  assert.equal(app.node("summaryList").children[0]?.className, "reading-frame");
   assert.equal(app.cacheCount(), 1);
   assert.equal(app.node("processingError").hidden, true);
 
@@ -286,47 +317,30 @@ test("timeout stays visible after toast expiry, copies safe details, and clears 
   app.node("processButton").click();
   await flush();
   assert.match(app.node("processingErrorTitle").textContent, /解析概要/);
-  assert.equal(app.node("chapterCount").textContent, "1 章");
-  assert.match(app.node("statusText").textContent, /上次概要仍保留/);
+  assert.equal(app.node("summaryList").children[0]?.className, "reading-frame");
+  assert.match(app.node("statusText").textContent, /上次内容仍保留/);
 });
 
-test("newly generated summary stays readable when cache storage fails", async () => {
+test("newly generated reading stays readable when cache storage fails", async () => {
   const app = await panel();
   app.failCache();
   app.node("processButton").click();
   await flush();
-  assert.equal(app.node("chapterCount").textContent, "1 章");
+  assert.equal(app.node("summaryList").children[0]?.className, "reading-frame");
   assert.match(app.node("processingErrorTitle").textContent, /保存概要/);
   assert.match(app.node("processingErrorHint").textContent, /复制或导出/);
 });
 
-test("contribution errors copy the exact invalid field without leaking the rejected response", async () => {
+test("reading response errors copy the validation detail without leaking the rejected response", async () => {
   const app = await panel();
-  app.reply({
-    ...success,
-    overview: {
-      ...success.overview,
-      contributions: {
-        items: [
-          {
-            title: "Private response title",
-            problem: "问题",
-            value: "价值",
-            boundary: "",
-            evidenceSegmentIds: ["private-test-key"],
-          },
-        ],
-        emptyReason: "",
-      },
-    },
-  });
+  app.reply({ html: "", css: "Private response title private-test-key" });
   app.node("processButton").click();
   await flush();
   assert.equal(app.node("processingError").hidden, false);
   assert.match(app.node("processingErrorTitle").textContent, /解析概要/);
   app.node("copyErrorButton").click();
   await flush();
-  assert.match(app.copied(), /overview\.contributions\.items\[0\]\.evidenceSegmentIds\[0\]/);
+  assert.match(app.copied(), /未返回可显示的 HTML 页面/);
   assert.doesNotMatch(
     app.copied(),
     /Private response title|private-test-key|Private transcript text/,
@@ -406,151 +420,78 @@ test("navigation during caption loading starts a fresh load and discards the ear
   assert.equal(app.node("statusText").textContent, "字幕已就绪");
 });
 
-test("a summary cache restores contributions and chapters without an outline", async () => {
+test("a reading cache restores the model's page and its Markdown without another request", async () => {
   const app = await panel();
   app.node("processButton").click();
   await flush();
   const cached = await panel(app.stored());
-  const all = (node: Element): Element[] => [node, ...node.children.flatMap(all)];
-  assert.equal(
-    all(cached.node("summaryList")).some((node) => node.className.includes("outline")),
-    false,
-  );
+  assert.equal(cached.node("summaryList").children[0]?.className, "reading-frame");
+  assert.equal(cached.providerSignal(), undefined);
+  assert.equal(cached.node("followButton").hidden, true);
   cached.node("copyButton").click();
   await flush();
-  assert.match(cached.copied(), /全文结论/);
-  assert.match(cached.copied(), /章节内容/);
-  assert.match(cached.copied(), /主要贡献/);
-  assert.match(cached.copied(), /材料未呈现明确贡献/);
+  assert.match(cached.copied(), /独立的阅读内容/);
+  assert.doesNotMatch(cached.copied(), /全文要点|主要贡献|章节概要/);
 });
 
-test("prompt-ten caches retain their contributions after the prompt upgrade", async () => {
-  const { summaryCacheStorageKey } = await import("../src/lib/video-source");
-  const { providerFingerprint } = await import("../src/lib/settings");
-  const app = await panel();
-  app.node("processButton").click();
-  await flush();
-  const stored = app.stored();
-  const key = Object.keys(stored).find((item) => item !== SETTINGS_KEY);
-  assert.ok(key);
-  const previousKey = summaryCacheStorageKey(
-    { sourceKey: "youtube:Qr15lGAGKpo", videoId: "Qr15lGAGKpo" },
-    "zh-CN",
-    providerFingerprint(DEFAULT_SETTINGS),
-    10,
-  );
+test("compatible legacy versions retain their chapters and supported contributions", async () => {
+  for (const [promptVersion, version] of [
+    [11, 7],
+    [10, 7],
+    [9, 6],
+    [8, 6],
+    [7, 5],
+    [6, 4],
+  ] as const) {
+    const cached = await panel({
+      [cacheKey(promptVersion)]: {
+        ...legacySummary,
+        version,
+        promptVersion,
+        visual: { nodes: [{}] },
+      },
+    });
+    const all = (node: Element): Element[] => [node, ...node.children.flatMap(all)];
+    assert.equal(cached.node("chapterCount").textContent, "1 章", String(promptVersion));
+    assert.equal(cached.node("followButton").hidden, false);
+    assert.equal(
+      all(cached.node("summaryList")).some((node) => node.className.includes("outline")),
+      false,
+    );
+    cached.node("copyButton").click();
+    await flush();
+    assert.match(cached.copied(), /全文结论/);
+    assert.match(cached.copied(), /章节内容/);
+    assert.match(cached.copied(), version === 7 ? /材料未呈现明确贡献/ : /尚未提炼主要贡献/);
+  }
+});
+
+test("an over-limit legacy cache is ignored and an invalid current cache can use a valid older result", async () => {
+  const latestLegacy = { ...legacySummary, version: 7, promptVersion: 11 };
+  const excessive = await panel({
+    [cacheKey(11)]: { ...latestLegacy, chapters: Array(9).fill(legacySummary.chapters[0]) },
+  });
+  assert.equal(excessive.node("statusText").textContent, "字幕已就绪");
+  assert.equal(excessive.node("commandBar").hidden, true);
+  const fallback = await panel({
+    [cacheKey(12)]: { ...legacySummary, version: 8, promptVersion: 12, reading: { html: "" } },
+    [cacheKey(11)]: latestLegacy,
+  });
+  assert.equal(fallback.node("chapterCount").textContent, "1 章");
+});
+
+test("a malformed contribution cache preserves chapters without inventing contribution content", async () => {
   const cached = await panel({
-    [previousKey]: { ...(stored[key] as object), version: 7, promptVersion: 10 },
+    [cacheKey(11)]: {
+      ...legacySummary,
+      version: 7,
+      promptVersion: 11,
+      overview: { ...legacySummary.overview, contributions: { items: [{}], emptyReason: "" } },
+    },
   });
   assert.equal(cached.node("chapterCount").textContent, "1 章");
   cached.node("copyButton").click();
   await flush();
-  assert.match(cached.copied(), /材料未呈现明确贡献/);
-  assert.doesNotMatch(cached.copied(), /尚未提炼主要贡献/);
-});
-
-test("old caches retain chapter summaries and ignore the retired visual schema", async () => {
-  const { summaryCacheStorageKey } = await import("../src/lib/video-source");
-  const { providerFingerprint } = await import("../src/lib/settings");
-  const app = await panel();
-  app.node("processButton").click();
-  await flush();
-  const stored = app.stored();
-  const key = Object.keys(stored).find((item) => item !== SETTINGS_KEY);
-  assert.ok(key);
-  const cache = stored[key] as Record<string, unknown>;
-  const legacyKey = summaryCacheStorageKey(
-    { sourceKey: "youtube:Qr15lGAGKpo", videoId: "Qr15lGAGKpo" },
-    "zh-CN",
-    providerFingerprint(DEFAULT_SETTINGS),
-    6,
-  );
-  const legacy = await panel({
-    [legacyKey]: { ...cache, version: 4, promptVersion: 6, visual: undefined },
-  });
-  const all = (node: Element): Element[] => [node, ...node.children.flatMap(all)];
-  assert.equal(legacy.node("chapterCount").textContent, "1 章");
-  assert.equal(
-    all(legacy.node("summaryList")).some((node) => node.className.includes("outline")),
-    false,
-  );
-  assert.equal(
-    all(legacy.node("summaryList")).filter((node) => node.className === "node-button").length,
-    0,
-  );
-  const invalid = await panel({ [key]: { ...cache, visual: { ...success.visual, nodes: [] } } });
-  assert.equal(invalid.node("chapterCount").textContent, "1 章");
-  const previousKey = summaryCacheStorageKey(
-    { sourceKey: "youtube:Qr15lGAGKpo", videoId: "Qr15lGAGKpo" },
-    "zh-CN",
-    providerFingerprint(DEFAULT_SETTINGS),
-    7,
-  );
-  const previous = await panel({
-    [previousKey]: { ...cache, version: 5, promptVersion: 7, visual: { nodes: [] } },
-  });
-  assert.equal(previous.node("chapterCount").textContent, "1 章");
-});
-
-test("over-limit caches are not restored while compatible prompt-eight caches remain readable", async () => {
-  const { summaryCacheStorageKey } = await import("../src/lib/video-source");
-  const { providerFingerprint } = await import("../src/lib/settings");
-  const app = await panel();
-  app.node("processButton").click();
-  await flush();
-  const stored = app.stored();
-  const key = Object.keys(stored).find((item) => item !== SETTINGS_KEY);
-  assert.ok(key);
-  const cache = stored[key] as { chapters: unknown[] };
-  const previousKey = summaryCacheStorageKey(
-    { sourceKey: "youtube:Qr15lGAGKpo", videoId: "Qr15lGAGKpo" },
-    "zh-CN",
-    providerFingerprint(DEFAULT_SETTINGS),
-    8,
-  );
-  const previous = { ...cache, version: 6, promptVersion: 8 };
-  const compatible = await panel({ [previousKey]: previous });
-  assert.equal(compatible.node("chapterCount").textContent, "1 章");
-  for (const [cacheKey, candidate] of [
-    [key, cache],
-    [previousKey, previous],
-  ] as const) {
-    const overLimit = await panel({
-      [cacheKey]: { ...candidate, chapters: Array.from({ length: 9 }, () => cache.chapters[0]) },
-    });
-    assert.equal(overLimit.node("statusText").textContent, "字幕已就绪");
-    assert.equal(overLimit.node("chapterCount").textContent, "等待处理");
-  }
-});
-
-test("legacy and malformed contribution caches preserve chapters without inventing contribution content", async () => {
-  const { summaryCacheStorageKey } = await import("../src/lib/video-source");
-  const { providerFingerprint } = await import("../src/lib/settings");
-  const app = await panel();
-  app.node("processButton").click();
-  await flush();
-  const stored = app.stored();
-  const key = Object.keys(stored).find((item) => item !== SETTINGS_KEY);
-  assert.ok(key);
-  const cache = stored[key] as { overview: Record<string, unknown> };
-  const oldKey = summaryCacheStorageKey(
-    { sourceKey: "youtube:Qr15lGAGKpo", videoId: "Qr15lGAGKpo" },
-    "zh-CN",
-    providerFingerprint(DEFAULT_SETTINGS),
-    9,
-  );
-  const old = await panel({ [oldKey]: { ...cache, version: 6, promptVersion: 9 } });
-  const corrupt = await panel({
-    [key]: {
-      ...cache,
-      overview: { ...cache.overview, contributions: { items: [{}], emptyReason: "" } },
-    },
-  });
-  for (const cached of [old, corrupt]) {
-    assert.equal(cached.node("chapterCount").textContent, "1 章");
-    cached.node("copyButton").click();
-    await flush();
-    assert.match(cached.copied(), /尚未提炼主要贡献/);
-    assert.match(cached.copied(), /章节内容/);
-  }
+  assert.match(cached.copied(), /尚未提炼主要贡献/);
+  assert.match(cached.copied(), /章节内容/);
 });

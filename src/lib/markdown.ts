@@ -9,12 +9,8 @@ interface MarkdownVideo {
   summaryLanguage: string;
 }
 
-export function buildSummaryMarkdown(
-  video: MarkdownVideo,
-  overview: VideoOverview,
-  chapters: SummaryBlock[],
-): string {
-  const lines = [
+function markdownHeader(video: MarkdownVideo): string[] {
+  return [
     `# ${video.title}`,
     "",
     `- Channel: ${video.channel}`,
@@ -22,12 +18,19 @@ export function buildSummaryMarkdown(
     `- Caption language: ${video.sourceLanguage}`,
     `- Summary language: ${video.summaryLanguage}`,
     "- Exported by video-parallel",
-    "",
-    "## 全文要点",
-    "",
-    overview.summary,
-    "",
   ];
+}
+
+export function buildReadingMarkdown(video: MarkdownVideo, body: string): string {
+  return `${[...markdownHeader(video), "", body].join("\n").trimEnd()}\n`;
+}
+
+export function buildSummaryMarkdown(
+  video: MarkdownVideo,
+  overview: VideoOverview,
+  chapters: SummaryBlock[],
+): string {
+  const lines = [...markdownHeader(video), "", "## 全文要点", "", overview.summary, ""];
 
   for (const point of overview.keyPoints) lines.push(`- ${point}`);
   lines.push("", "## 主要贡献", "");

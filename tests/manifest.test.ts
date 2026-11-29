@@ -13,6 +13,8 @@ test("manifest keeps host access and the content script scoped to supported vide
     host_permissions?: string[];
     optional_host_permissions?: string[];
     content_scripts?: Array<{ matches?: string[] }>;
+    sandbox?: { pages?: string[] };
+    content_security_policy?: { extension_pages?: string; sandbox?: string };
     side_panel?: { default_path?: string };
     commands?: Record<string, { suggested_key?: { default?: string } }>;
   };
@@ -37,4 +39,11 @@ test("manifest keeps host access and the content script scoped to supported vide
     "Option+Shift+9",
   );
   assert.equal(manifest.commands?.["process-video"]?.suggested_key?.default, "Alt+Shift+S");
+  assert.deepEqual(manifest.sandbox?.pages, ["reading-frame.html"]);
+  assert.match(manifest.content_security_policy?.extension_pages ?? "", /frame-src 'self';/);
+  const sandboxPolicy = manifest.content_security_policy?.sandbox ?? "";
+  assert.match(sandboxPolicy, /sandbox allow-scripts;/);
+  assert.match(sandboxPolicy, /default-src 'none';/);
+  assert.match(sandboxPolicy, /script-src 'self';/);
+  assert.match(sandboxPolicy, /form-action 'none';/);
 });
