@@ -134,7 +134,7 @@ export async function generateVideoReading<T extends VideoReading>(
         return request(
           buildReadingMessages(input, settings.targetLanguage, videoTitle, "reading", round > 0),
           (content) => options.prepare(parseVideoReading(content), input),
-          "Keep the chosen design where valid. Return a visible HTML fragment and fix any invalid source buttons using exact input caption IDs.",
+          "Keep the chosen design where valid. Return a visible HTML fragment with readable content.",
           round > 0 ? "正在编排全文" : undefined,
         );
       }

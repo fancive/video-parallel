@@ -56,13 +56,23 @@ export function prepareReading(
     if (!["checkbox", "radio", "range"].includes(input.type)) input.remove();
   }
   const captions = new Map(segments.map(({ id, startMs }) => [id, startMs]));
-  for (const [index, element] of [...content.querySelectorAll("[data-segment]")].entries()) {
-    const startMs = captions.get(element.getAttribute("data-segment") ?? "");
-    if (element.localName !== "button" || startMs === undefined)
-      throw new Error(`html 中第 ${index + 1} 个来源引用必须是带有真实字幕段 ID 的按钮。`);
-    const time = formatTimecode(startMs);
+  for (const element of content.querySelectorAll("[data-segment]")) {
+    const id = element.getAttribute("data-segment")?.trim() ?? "";
+    const startMs = captions.get(id);
+    const isButton = element.localName === "button";
+    const isLink =
+      element.localName === "a" && element.namespaceURI === "http://www.w3.org/1999/xhtml";
     const label = element.textContent?.trim().replace(/\s*(?:\d+:)?\d{1,2}:\d{2}$/u, "");
-    element.setAttribute("type", "button");
+    if (startMs === undefined || (!isButton && !isLink)) {
+      element.removeAttribute("data-segment");
+      if (isButton && !element.hasAttribute("popovertarget")) element.replaceWith(label ?? "");
+      continue;
+    }
+
+    const time = formatTimecode(startMs);
+    element.setAttribute("data-segment", id);
+    if (isButton) element.setAttribute("type", "button");
+    if (isLink) element.setAttribute("href", "#");
     element.setAttribute("title", `跳转到 ${time}`);
     element.textContent = label ? `${label} ${time}` : time;
   }

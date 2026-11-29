@@ -1,6 +1,6 @@
 {
   "name": "video-parallel",
-  "version": "0.1.25",
+  "version": "0.1.26",
   "private": true,
   "description": "Turn YouTube and Bilibili captions into AI-generated reading pages in the side panel.",
   "license": "MIT",

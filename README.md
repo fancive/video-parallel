@@ -147,9 +147,10 @@ shows the failed stage, the original error and a suggested next step. **Copy err
 the video URL, model, subtitle size, elapsed time, extension version and HTTP status when available;
 it excludes the API Key and transcript text.
 
-When a reading page is missing usable HTML or cites an unknown caption ID, the model gets one
-automatic correction attempt. Rejected responses are held in memory for correction and excluded
-from the cache. Diagnostics describe the validation error without printing the rejected page.
+Source links with a valid caption ID remain clickable. Unresolvable references lose their jump
+action while the rest of the page stays readable. If the response lacks usable HTML, the model
+gets one automatic correction attempt. Diagnostics describe the validation error without
+printing the rejected page.
 
 Starting in **0.1.17**, DeepSeek summaries use streaming responses. The panel shows whether the
 connection is waiting, the model is thinking, or the summary is being generated. Received character

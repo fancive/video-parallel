@@ -31,6 +31,8 @@ window.addEventListener("message", (event: MessageEvent) => {
 
 content.addEventListener("click", (event) => {
   if (!event.isTrusted || !(event.target instanceof Element)) return;
-  const button = event.target.closest<HTMLButtonElement>("button[data-segment]");
-  if (button?.dataset.segment) notify({ type: "seek", id: button.dataset.segment });
+  const source = event.target.closest<HTMLElement>("button[data-segment], a[data-segment]");
+  if (!source?.dataset.segment) return;
+  if (source.localName === "a") event.preventDefault();
+  notify({ type: "seek", id: source.dataset.segment });
 });
