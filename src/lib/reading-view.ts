@@ -78,6 +78,11 @@ export function prepareReading(
     }
 
     const time = formatTimecode(startMs);
+    if (element.closest(".reading-article figcaption")) {
+      // The renderer owns citation controls even when the figure has its own CSS.
+      element.removeAttribute("class");
+      element.removeAttribute("style");
+    }
     element.setAttribute("data-segment", id);
     if (isButton) element.setAttribute("type", "button");
     if (isLink) element.setAttribute("href", "#");
@@ -99,6 +104,10 @@ export function prepareReading(
   }
   const converter = new TurndownService({ headingStyle: "atx", codeBlockStyle: "fenced" });
   converter.use(tables);
+  converter.addRule("readingFlowContext", {
+    filter: (node) => node.matches(".reading-flow > li > strong + span"),
+    replacement: (text) => ` · ${text}`,
+  });
   return { ...reading, html, markdown: converter.turndown(content) };
 }
 

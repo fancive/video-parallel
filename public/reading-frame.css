@@ -73,6 +73,73 @@ th, td { padding: .25em .5em; border-bottom: 1px solid #c6d1d8; text-align: star
   background: var(--reading-surface);
 }
 
+.reading-article .reading-flow {
+  display: grid;
+  gap: 1.65rem;
+  max-inline-size: none;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.reading-flow > li {
+  position: relative;
+  min-width: 0;
+  margin: 0;
+  padding: .7rem .85rem;
+  border-inline-start: 2px solid var(--reading-accent);
+  border-radius: .3rem;
+  background: #fff;
+  line-height: 1.45;
+}
+
+.reading-flow > li > :where(strong, span) { display: block; }
+.reading-flow > li > span { margin-block-start: .22rem; color: var(--reading-muted); }
+
+.reading-flow > li:not(:last-child)::after {
+  position: absolute;
+  inset-block-end: -1.15rem;
+  left: 50%;
+  width: .5rem;
+  height: .5rem;
+  border-right: 2px solid var(--reading-accent);
+  border-bottom: 2px solid var(--reading-accent);
+  transform: translateX(-50%) rotate(45deg);
+  content: "";
+}
+
+@media (min-width: 42rem) {
+  .reading-article .reading-flow {
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+  }
+
+  .reading-flow > li:not(:last-child)::after {
+    inset-block-start: 50%;
+    left: auto;
+    inset-inline-end: -1.1rem;
+    transform: translateY(-50%) rotate(-45deg);
+  }
+
+  [dir="rtl"] .reading-flow > li:not(:last-child)::after,
+  .reading-flow[dir="rtl"] > li:not(:last-child)::after {
+    transform: translateY(-50%) rotate(135deg);
+  }
+}
+
+.reading-article .reading-details {
+  margin-block: .8rem;
+  border-block-start: 1px solid var(--reading-line);
+}
+
+.reading-details > summary {
+  padding-block: .65rem;
+  color: var(--reading-accent);
+  font-weight: 650;
+}
+
+.reading-details > summary:focus-visible { outline-offset: 3px; }
+
 .reading-article :where(table) { margin-block: 1rem; }
 .reading-article :where(th, td) {
   padding: .5em;
@@ -100,4 +167,13 @@ th, td { padding: .25em .5em; border-bottom: 1px solid #c6d1d8; text-align: star
 
 .reading-article :is(button, a)[data-segment]:hover {
   border-color: var(--reading-accent);
+}
+
+#readingContent .reading-article figcaption :is(button, a)[data-segment] {
+  inline-size: auto;
+  max-inline-size: none;
+  min-inline-size: 3.5em;
+  margin-block: .15em;
+  line-height: 1.35;
+  text-align: center;
 }

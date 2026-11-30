@@ -31,7 +31,7 @@ test("long videos combine notes from every batch with original caption evidence 
     } else {
       assert.match(
         request.messages[0].content,
-        /A summary, sections, and any particular visual are optional/,
+        /A simple video or a point with no meaningful visual relationship can use prose/,
       );
       assert.deepEqual(transcript, [
         {

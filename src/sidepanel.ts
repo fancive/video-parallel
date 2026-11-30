@@ -441,7 +441,7 @@ async function restoreSummaryCache(): Promise<void> {
   const language = settings.targetLanguage;
   const generation = loadingGeneration;
   const sourceFingerprint = summarySourceFingerprint();
-  const readingVersions = [READING_PROMPT_VERSION, 12];
+  const readingVersions = [READING_PROMPT_VERSION, 13, 12];
   const readingKeys = readingVersions.map((version) => summaryCacheKey(version));
   const key = summaryCacheKey(SUMMARY_PROMPT_VERSION);
   const contributionsKey = summaryCacheKey(10);

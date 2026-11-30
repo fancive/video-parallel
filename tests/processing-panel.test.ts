@@ -438,14 +438,21 @@ test("a reading cache restores the model's page and its Markdown without another
   assert.doesNotMatch(cached.copied(), /全文要点|主要贡献|章节概要/);
 });
 
-test("the previous reading stays available until a new prompt generates a replacement", async () => {
+test("the newest compatible reading stays available until a new prompt generates a replacement", async () => {
   const oldReading = {
     ...legacySummary,
     version: 8,
-    promptVersion: 12,
+    promptVersion: 13,
     reading: { html: "<p>上次生成的阅读页</p>" },
   };
-  const app = await panel({ [cacheKey(12)]: oldReading });
+  const app = await panel({
+    [cacheKey(13)]: oldReading,
+    [cacheKey(12)]: {
+      ...oldReading,
+      promptVersion: 12,
+      reading: { html: "<p>更早的阅读页</p>" },
+    },
+  });
   assert.equal(app.providerSignal(), undefined);
   app.node("copyButton").click();
   await flush();
@@ -453,7 +460,7 @@ test("the previous reading stays available until a new prompt generates a replac
 
   app.node("processButton").click();
   await flush();
-  assert.deepEqual(app.stored()[cacheKey(12)], oldReading);
+  assert.deepEqual(app.stored()[cacheKey(13)], oldReading);
   const cached = await panel(app.stored());
   cached.node("copyButton").click();
   await flush();
