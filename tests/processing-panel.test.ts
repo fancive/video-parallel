@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
 import { build } from "esbuild";
+import { READING_PROMPT_VERSION } from "../src/lib/reading";
 import { DEFAULT_SETTINGS, providerFingerprint, SETTINGS_KEY } from "../src/lib/settings";
 import { summaryCacheStorageKey } from "../src/lib/video-source";
 
@@ -240,7 +241,10 @@ async function panel(seed: Record<string, unknown> = {}) {
           },
         },
         local: {
-          get: async () => stored,
+          get: async (keys: string[]) =>
+            Object.fromEntries(
+              keys.filter((key) => key in stored).map((key) => [key, stored[key]]),
+            ),
           set: async (value: Record<string, unknown>) => {
             if (cacheFails) throw new Error("QUOTA_BYTES exceeded");
             stored = { ...stored, ...value };
@@ -434,6 +438,29 @@ test("a reading cache restores the model's page and its Markdown without another
   assert.doesNotMatch(cached.copied(), /全文要点|主要贡献|章节概要/);
 });
 
+test("the previous reading stays available until a new prompt generates a replacement", async () => {
+  const oldReading = {
+    ...legacySummary,
+    version: 8,
+    promptVersion: 12,
+    reading: { html: "<p>上次生成的阅读页</p>" },
+  };
+  const app = await panel({ [cacheKey(12)]: oldReading });
+  assert.equal(app.providerSignal(), undefined);
+  app.node("copyButton").click();
+  await flush();
+  assert.match(app.copied(), /上次生成的阅读页/);
+
+  app.node("processButton").click();
+  await flush();
+  assert.deepEqual(app.stored()[cacheKey(12)], oldReading);
+  const cached = await panel(app.stored());
+  cached.node("copyButton").click();
+  await flush();
+  assert.match(cached.copied(), /独立的阅读内容/);
+  assert.ok(app.stored()[cacheKey(READING_PROMPT_VERSION)]);
+});
+
 test("compatible legacy versions retain their chapters and supported contributions", async () => {
   for (const [promptVersion, version] of [
     [11, 7],
@@ -474,7 +501,12 @@ test("an over-limit legacy cache is ignored and an invalid current cache can use
   assert.equal(excessive.node("statusText").textContent, "字幕已就绪");
   assert.equal(excessive.node("commandBar").hidden, true);
   const fallback = await panel({
-    [cacheKey(12)]: { ...legacySummary, version: 8, promptVersion: 12, reading: { html: "" } },
+    [cacheKey(READING_PROMPT_VERSION)]: {
+      ...legacySummary,
+      version: 8,
+      promptVersion: READING_PROMPT_VERSION,
+      reading: { html: "" },
+    },
     [cacheKey(11)]: latestLegacy,
   });
   assert.equal(fallback.node("chapterCount").textContent, "1 章");

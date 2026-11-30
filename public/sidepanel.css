@@ -71,6 +71,24 @@ button { color: inherit; font: inherit; }
   border: 0;
 }
 
+html:has(.reading-frame),
+body:has(.reading-frame) { background: #fbfdfd; }
+
+body:has(.reading-frame) .masthead { background: rgb(251 253 253 / 96%); }
+body:has(.reading-frame) .toolbar-process:not(:disabled) {
+  border-color: var(--line);
+  color: var(--ink);
+  background: transparent;
+}
+body:has(.reading-frame) .toolbar-process:not(:disabled):hover { background: var(--screen); }
+
+.summary-section:has(.reading-frame) { border-block-start: 0; padding-block-start: 0; }
+
+.workspace:has(.reading-frame) :is(.summary-runtime, .processing-error, .command-bar) {
+  max-inline-size: 812px;
+  margin-inline: auto;
+}
+
 button:focus-visible,
 a:focus-visible {
   outline: 3px solid rgb(47 89 255 / 32%);

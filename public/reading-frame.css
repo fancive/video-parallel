@@ -29,3 +29,75 @@ svg { max-width: 100%; }
 pre { overflow: auto; }
 table { max-width: 100%; border-collapse: collapse; }
 th, td { padding: .25em .5em; border-bottom: 1px solid #c6d1d8; text-align: start; }
+
+.reading-article {
+  --reading-ink: #17262d;
+  --reading-muted: #4e626a;
+  --reading-line: #dbe5e7;
+  --reading-surface: #f1f6f6;
+  --reading-accent: #0b625b;
+  max-inline-size: 58rem;
+  margin-inline: auto;
+  padding-block: clamp(1.1rem, 4vw, 2.4rem) 1.6rem;
+  color: var(--reading-ink);
+  font-size: 1.125rem;
+  line-height: 1.7;
+}
+
+.reading-article :where(h1, h2, h3) {
+  margin: 0 0 .65rem;
+  line-height: 1.28;
+  text-wrap: pretty;
+}
+
+.reading-article :where(h1) { font-size: clamp(1.65rem, 4vw, 2.5rem); letter-spacing: -.025em; }
+.reading-article :where(h2) { font-size: clamp(1.35rem, 2.5vw, 1.65rem); }
+.reading-article :where(h3) { font-size: 1.175rem; }
+.reading-article :where(p, ul, ol, dl) { max-inline-size: 72ch; margin-block: 0 1em; }
+.reading-article :where(ul, ol) { padding-inline-start: 1.45em; }
+.reading-article :where(li + li) { margin-block-start: .3em; }
+.reading-article :where(section + section) {
+  margin-block-start: 2rem;
+  padding-block-start: 1.6rem;
+  border-block-start: 1px solid var(--reading-line);
+}
+
+.reading-article :where(figure) { margin: 1.4rem 0; }
+.reading-article :where(figcaption) { margin-block-start: .7rem; color: var(--reading-muted); }
+
+.reading-article .reading-figure {
+  margin-block: 1.2rem;
+  padding: clamp(.8rem, 3vw, 1.4rem);
+  border: 1px solid var(--reading-line);
+  border-radius: .75rem;
+  background: var(--reading-surface);
+}
+
+.reading-article :where(table) { margin-block: 1rem; }
+.reading-article :where(th, td) {
+  padding: .5em;
+  border-color: var(--reading-line);
+  vertical-align: top;
+}
+.reading-article :where(th) { color: var(--reading-muted); }
+
+.reading-article :is(button, a)[data-segment] {
+  display: inline-block;
+  padding: .05em .5em;
+  border: 1px solid var(--reading-line);
+  border-radius: .35em;
+  color: var(--reading-accent);
+  background: #fff;
+  font-size: .9em;
+  font-variant-numeric: tabular-nums;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.reading-article :is(button, a)[data-segment] + :is(button, a)[data-segment] {
+  margin-inline-start: .3em;
+}
+
+.reading-article :is(button, a)[data-segment]:hover {
+  border-color: var(--reading-accent);
+}

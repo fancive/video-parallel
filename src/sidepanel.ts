@@ -63,7 +63,7 @@ interface ReadingCache
     | "updatedAt"
   > {
   version: 8;
-  promptVersion: typeof READING_PROMPT_VERSION;
+  promptVersion: number;
   reading: VideoReading;
 }
 
@@ -441,7 +441,8 @@ async function restoreSummaryCache(): Promise<void> {
   const language = settings.targetLanguage;
   const generation = loadingGeneration;
   const sourceFingerprint = summarySourceFingerprint();
-  const readingKey = summaryCacheKey();
+  const readingVersions = [READING_PROMPT_VERSION, 12];
+  const readingKeys = readingVersions.map((version) => summaryCacheKey(version));
   const key = summaryCacheKey(SUMMARY_PROMPT_VERSION);
   const contributionsKey = summaryCacheKey(10);
   const priorKey = summaryCacheKey(9);
@@ -449,7 +450,7 @@ async function restoreSummaryCache(): Promise<void> {
   const previousKey = summaryCacheKey(7);
   const legacyKey = summaryCacheKey(6);
   const stored = await chrome.storage.local.get([
-    readingKey,
+    ...readingKeys,
     key,
     contributionsKey,
     priorKey,
@@ -464,21 +465,23 @@ async function restoreSummaryCache(): Promise<void> {
     settings.targetLanguage !== language
   )
     return;
-  const readingCache = stored[readingKey] as ReadingCache | undefined;
-  if (
-    readingCache?.version === 8 &&
-    readingCache.promptVersion === READING_PROMPT_VERSION &&
-    readingCache.sourceKey === video.sourceKey &&
-    readingCache.targetLanguage === language &&
-    readingCache.providerFingerprint === fingerprint &&
-    readingCache.sourceFingerprint === sourceFingerprint
-  ) {
+  for (const [index, readingKey] of readingKeys.entries()) {
+    const readingCache = stored[readingKey] as ReadingCache | undefined;
+    if (
+      readingCache?.version !== 8 ||
+      readingCache.promptVersion !== readingVersions[index] ||
+      readingCache.sourceKey !== video.sourceKey ||
+      readingCache.targetLanguage !== language ||
+      readingCache.providerFingerprint !== fingerprint ||
+      readingCache.sourceFingerprint !== sourceFingerprint
+    )
+      continue;
     try {
       currentReading = prepareReading(readVideoReading(readingCache.reading), video.segments);
       currentTokenUsage = isTokenUsage(readingCache.usage) ? readingCache.usage : null;
       return;
     } catch {
-      // A corrupt reading cache can fall back to the previous summary for this video.
+      // Try the previous reading or chapter summary if this entry is corrupt.
     }
   }
 
@@ -821,31 +824,28 @@ function renderLocalPreview(): void {
   };
   currentReading = prepareReading(
     {
-      html: `<article class="preview">
+      html: `<article class="reading-article preview">
         <h1>上下文怎么供给智能体？</h1>
         <p>切换架构，看看谁负责更新来源和检查访问权限。</p>
         <fieldset class="modes"><legend>上下文来源</legend>
           <label><input id="snapshot" type="radio" name="mode" checked> 一次性检索</label>
           <label><input id="service" type="radio" name="mode"> 独立上下文层</label>
         </fieldset>
-        <section class="snapshot">
+        <section class="reading-figure snapshot">
           <ol><li>智能体发起检索</li><li>资料附进当前任务</li><li>变化后重新获取</li></ol>
           <p>每次检索获得当时的信息。任务继续运行时，应用要自行识别过期内容。</p>
-          <button data-segment="s1">回看例子</button>
+          <button data-segment="s1"></button>
         </section>
-        <section class="service">
+        <section class="reading-figure service">
           <ol><li>跟踪来源和更新</li><li>检查访问权限</li><li>把相关上下文交给智能体</li></ol>
           <p>应用可以把更新和权限检查交给上下文服务，集中处理来源变化。</p>
-          <button data-segment="s2">回看例子</button>
+          <button data-segment="s2"></button>
         </section>
       </article>`,
       css: `
-        .preview { background: #f9fbfc; border-top: 3px solid #008f7c; padding: 1rem; }
-        .preview h1 { font-size: 1.6rem; line-height: 1.2; margin: 0; }
         .modes { display: flex; flex-wrap: wrap; gap: .55rem 1rem; border: 1px solid #c6d1d8; }
         .modes label { display: inline-flex; align-items: center; gap: .2rem; cursor: pointer; }
-        .preview ol { margin: 1rem 0; padding: 0; list-style-position: inside; }
-        .preview li { padding: .4rem .6rem; border-left: 2px solid #008f7c; background: #e6f2f0; margin-bottom: .25rem; }
+        .preview ol { margin-block-start: 0; }
         .preview:has(#snapshot:checked) .service, .preview:has(#service:checked) .snapshot { display: none; }
       `,
     },

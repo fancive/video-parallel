@@ -19,7 +19,14 @@ export function prepareReading(
     DOMPurify.sanitize(reading.html, {
       RETURN_DOM_FRAGMENT: true,
       USE_PROFILES: { html: true, svg: true, svgFilters: true },
-      ADD_ATTR: ["data-segment", "popovertarget", "popovertargetaction", "popover", "name"],
+      ADD_ATTR: [
+        "data-segment",
+        "data-label",
+        "popovertarget",
+        "popovertargetaction",
+        "popover",
+        "name",
+      ],
       ALLOW_DATA_ATTR: false,
       FORBID_TAGS: [
         "base",
@@ -55,6 +62,7 @@ export function prepareReading(
   for (const input of content.querySelectorAll("input")) {
     if (!["checkbox", "radio", "range"].includes(input.type)) input.remove();
   }
+  if (/\battr\(\s*data-label\b/i.test(reading.css)) restoreTableLabels(content);
   const captions = new Map(segments.map(({ id, startMs }) => [id, startMs]));
   for (const element of content.querySelectorAll("[data-segment]")) {
     const id = element.getAttribute("data-segment")?.trim() ?? "";
@@ -92,6 +100,31 @@ export function prepareReading(
   const converter = new TurndownService({ headingStyle: "atx", codeBlockStyle: "fenced" });
   converter.use(tables);
   return { ...reading, html, markdown: converter.turndown(content) };
+}
+
+function restoreTableLabels(content: HTMLElement): void {
+  // Older cached pages lost data-label during sanitization. Simple column headers
+  // let us restore those responsive labels without another model request.
+  for (const table of content.querySelectorAll("table")) {
+    const headerRows = table.tHead?.rows;
+    const headerRow = headerRows?.[0];
+    if (headerRows?.length !== 1 || !headerRow) continue;
+    const headers = [...headerRow.cells];
+    if (headers.some((cell) => cell.colSpan !== 1 || cell.rowSpan !== 1)) continue;
+    for (const row of table.rows) {
+      const cells = [...row.cells];
+      if (
+        cells.length !== headers.length ||
+        cells.some((cell) => cell.colSpan !== 1 || cell.rowSpan !== 1)
+      )
+        continue;
+      for (const cell of cells) {
+        if (cell.localName !== "td" || cell.dataset.label?.trim()) continue;
+        const label = headers[cell.cellIndex]?.textContent?.trim();
+        if (label) cell.dataset.label = label;
+      }
+    }
+  }
 }
 
 export function mountReading(
