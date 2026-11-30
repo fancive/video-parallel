@@ -95,6 +95,11 @@ th, td { padding: .25em .5em; border-bottom: 1px solid #c6d1d8; text-align: star
 
 .reading-flow > li > :where(strong, span) { display: block; }
 .reading-flow > li > span { margin-block-start: .22rem; color: var(--reading-muted); }
+.reading-flow > li:has(> strong:only-child) {
+  display: grid;
+  place-items: center;
+  text-align: center;
+}
 
 .reading-flow > li:not(:last-child)::after {
   position: absolute;
